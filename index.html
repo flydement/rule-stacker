@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>规则叠加器 · Rule Stacker</title>
+  <link rel="stylesheet" href="styles/style.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="logo-box">
+        <h1>规则叠加器</h1>
+        <p>每 12 秒强制叠一条离谱规则</p>
+      </div>
+
+      <div class="metrics">
+        <div class="m-card"><span>得分</span><strong id="scoreVal">0</strong></div>
+        <div class="m-card"><span>最高分</span><strong id="bestVal">0</strong></div>
+        <div class="m-card"><span>生存时间</span><strong id="timeVal">0.0s</strong></div>
+        <div class="m-card"><span>荒诞指数</span><strong id="chaosVal">0%</strong></div>
+      </div>
+
+      <div class="next-rule-box">
+        <div class="row"><span>下次抽卡</span><strong id="nextCardVal">12.0s</strong></div>
+        <div class="bar"><div id="nextCardFill"></div></div>
+      </div>
+
+      <div class="active-rules">
+        <h3>已叠加规则 (<span id="ruleCount">0</span>)</h3>
+        <div id="ruleBadges" class="badges"><span class="empty">暂无，先热身 12 秒…</span></div>
+      </div>
+
+      <div class="side-actions">
+        <button id="btnRestart" class="btn primary">重新开始</button>
+        <button id="btnMute" class="btn">音效：开</button>
+      </div>
+    </aside>
+
+    <main class="arena-wrap">
+      <div class="arena-frame" id="arenaFrame">
+        <canvas id="gameCanvas" width="660" height="540"></canvas>
+
+        <div id="cardOverlay" class="overlay hidden">
+          <div class="card-modal">
+            <h2>规则强制叠加！</h2>
+            <p>必须从以下 3 张离谱词条中选择 1 张永久生效：</p>
+            <div id="cardChoices" class="choices"></div>
+          </div>
+        </div>
+
+        <div id="overOverlay" class="overlay hidden">
+          <div class="card-modal small">
+            <h2>挑战结束</h2>
+            <p id="overSummary"></p>
+            <button id="btnOverRestart" class="btn primary">再来一局</button>
+          </div>
+        </div>
+      </div>
+      <div class="foot-tip">
+        <kbd>WASD</kbd> / 方向键移动（若触发「重力降临」，按 <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Space</kbd> 跳跃）· 躲避红球，吃掉绿方块得分
+      </div>
+    </main>
+  </div>
+  <script src="js/game.js"></script>
+</body>
+</html>

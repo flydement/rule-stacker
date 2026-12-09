@@ -1,0 +1,194 @@
+:root {
+  --bg: #f6f2e9;
+  --ink: #171717;
+  --card: #ffffff;
+  --yellow: #ffd23f;
+  --coral: #ff595e;
+  --mint: #2ec4b6;
+  --blue: #3a86ff;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 18px;
+}
+
+.layout {
+  display: flex;
+  gap: 18px;
+  max-width: 1000px;
+  width: 100%;
+  align-items: flex-start;
+}
+
+.sidebar {
+  width: 280px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.logo-box, .m-card, .next-rule-box, .active-rules {
+  background: var(--card);
+  border: 2.5px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.logo-box { background: var(--yellow); }
+.logo-box h1 { font-size: 22px; font-weight: 900; }
+.logo-box p { font-size: 12px; margin-top: 4px; font-weight: 600; }
+
+.metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.m-card span { display: block; font-size: 11px; color: #555; font-weight: 600; }
+.m-card strong { font-size: 20px; font-weight: 900; }
+
+.next-rule-box .row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+.bar {
+  height: 10px;
+  border: 2px solid var(--ink);
+  border-radius: 99px;
+  overflow: hidden;
+  background: #eee;
+}
+#nextCardFill {
+  height: 100%;
+  width: 0%;
+  background: var(--coral);
+  transition: width 0.08s linear;
+}
+
+.active-rules h3 { font-size: 13px; margin-bottom: 8px; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; max-height: 170px; overflow-y: auto; }
+.badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: #fff3b0;
+}
+.badges .empty { font-size: 12px; color: #777; }
+
+.side-actions { display: flex; gap: 8px; }
+.btn {
+  flex: 1;
+  background: var(--card);
+  border: 2.5px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+.btn.primary { background: var(--mint); }
+
+.arena-wrap { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+
+.arena-frame {
+  position: relative;
+  border: 3px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #141824;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+canvas { display: block; width: 100%; height: auto; }
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(20, 24, 36, 0.82);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 18px;
+  z-index: 5;
+}
+.overlay.hidden { display: none; }
+
+.card-modal {
+  background: var(--bg);
+  border: 3px solid var(--ink);
+  box-shadow: 6px 6px 0 var(--ink);
+  border-radius: 14px;
+  padding: 20px;
+  width: 100%;
+  max-width: 560px;
+  text-align: center;
+}
+.card-modal.small { max-width: 360px; }
+.card-modal h2 { font-size: 22px; font-weight: 900; margin-bottom: 6px; }
+.card-modal p { font-size: 13px; color: #444; margin-bottom: 16px; }
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.rule-card {
+  background: var(--card);
+  border: 2.5px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  border-radius: 10px;
+  padding: 12px 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.12s, background 0.12s;
+}
+.rule-card:hover {
+  transform: translateY(-4px);
+  background: var(--yellow);
+}
+.rule-card .tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  background: var(--ink);
+  color: #fff;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-bottom: 6px;
+}
+.rule-card h4 { font-size: 15px; font-weight: 900; margin-bottom: 6px; }
+.rule-card p { font-size: 12px; color: #333; margin: 0; line-height: 1.45; }
+
+.foot-tip { font-size: 12px; color: #444; text-align: center; }
+kbd {
+  background: #fff;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+@media (max-width: 820px) {
+  .layout { flex-direction: column; }
+  .sidebar { width: 100%; }
+  .choices { grid-template-columns: 1fr; }
+}
