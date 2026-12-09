@@ -3,8 +3,17 @@
 
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
-  const W = canvas.width;
-  const H = canvas.height;
+  const W = 660;
+  const H = 540;
+
+  function setupDPR() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  setupDPR();
+  window.addEventListener("resize", setupDPR);
 
   const scoreVal = document.getElementById("scoreVal");
   const bestVal = document.getElementById("bestVal");
@@ -37,8 +46,17 @@
     { id: "turbo", name: "双倍狂飙", tag: "速度", desc: "全场速度提升 35%，同时得分额外 +50%！" }
   ];
 
+  function safeRead(key, fallback) {
+    try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch (e) { return fallback; }
+  }
+  function safeWrite(key, val) {
+    try { localStorage.setItem(key, String(val)); } catch (e) {}
+  }
+
   let audioCtx = null;
-  let muted = false;
+  let muted = safeRead("rule_stacker_muted", "0") === "1";
+  btnMute.textContent = muted ? "音效：关" : "音效：开";
+
   function sfx(freq, dur, type, vol) {
     if (muted) return;
     try {
@@ -57,12 +75,13 @@
     } catch (e) {}
   }
 
-  let bestScore = Number(localStorage.getItem("rule_stacker_best") || 0);
+  let bestScore = Number(safeRead("rule_stacker_best", 0)) || 0;
   bestVal.textContent = bestScore;
 
   let keys = {};
-  let state = "playing"; // playing | choosing | over
+  let state = "playing";
   let activeRules = [];
+  let currentChoices = [];
   let rotateSteps = 0;
   let score = 0;
   let elapsed = 0;
@@ -100,6 +119,7 @@
   function resetGame() {
     state = "playing";
     activeRules = [];
+    currentChoices = [];
     rotateSteps = 0;
     score = 0;
     elapsed = 0;
@@ -133,30 +153,33 @@
     });
   }
 
+  function pickRule(rule) {
+    if (state !== "choosing" || !rule) return;
+    activeRules.push(rule);
+    if (rule.id === "rotate") rotateSteps = (rotateSteps + 1) % 4;
+    if (rule.id === "giant") player.size = 32;
+    sfx(660, 0.15, "triangle", 0.09);
+    cardOverlay.classList.add("hidden");
+    cardTimer = 12.0;
+    currentChoices = [];
+    state = "playing";
+    renderBadges();
+  }
+
   function openRuleDraft() {
     state = "choosing";
     sfx(440, 0.14, "triangle", 0.08);
-    // Pick 3 candidates (prefer unpicked rules, allow rotate again if pool depleted)
     let pool = RULE_POOL.filter((r) => r.id === "rotate" || !hasRule(r.id));
     if (pool.length < 3) pool = RULE_POOL.slice();
     pool.sort(() => Math.random() - 0.5);
-    const picks = pool.slice(0, 3);
+    currentChoices = pool.slice(0, 3);
 
     cardChoices.innerHTML = "";
-    picks.forEach((rule) => {
+    currentChoices.forEach((rule, idx) => {
       const card = document.createElement("button");
       card.className = "rule-card";
-      card.innerHTML = `<span class="tag">${rule.tag}</span><h4>${rule.name}</h4><p>${rule.desc}</p>`;
-      card.addEventListener("click", () => {
-        activeRules.push(rule);
-        if (rule.id === "rotate") rotateSteps = (rotateSteps + 1) % 4;
-        if (rule.id === "giant") player.size = 32;
-        sfx(660, 0.15, "triangle", 0.09);
-        cardOverlay.classList.add("hidden");
-        cardTimer = 12.0;
-        state = "playing";
-        renderBadges();
-      });
+      card.innerHTML = `<span class="tag">${idx + 1} · ${rule.tag}</span><h4>${rule.name}</h4><p>${rule.desc}</p>`;
+      card.addEventListener("click", () => pickRule(rule));
       cardChoices.appendChild(card);
     });
     cardOverlay.classList.remove("hidden");
@@ -229,7 +252,6 @@
       trails.forEach((t) => (t.a -= dt * 1.1));
     }
 
-    // Orbs
     for (let i = orbs.length - 1; i >= 0; i--) {
       const o = orbs[i];
       if (hasRule("flee")) {
@@ -247,7 +269,7 @@
         score += pts;
         if (score > bestScore) {
           bestScore = Math.floor(score);
-          localStorage.setItem("rule_stacker_best", bestScore);
+          safeWrite("rule_stacker_best", bestScore);
         }
         sfx(740, 0.09, "triangle", 0.06);
         orbs.splice(i, 1);
@@ -255,7 +277,6 @@
       }
     }
 
-    // Hazards
     const pulseMul = hasRule("timepulse") ? 0.55 + 0.85 * Math.abs(Math.sin(elapsed * 2.4)) : 1.0;
     spawnTimer -= dt;
     if (spawnTimer <= 0 && hazards.length < 18) {
@@ -297,7 +318,7 @@
     score += dt * (1 + activeRules.length * 0.4);
     if (score > bestScore) {
       bestScore = Math.floor(score);
-      localStorage.setItem("rule_stacker_best", bestScore);
+      safeWrite("rule_stacker_best", bestScore);
     }
     updateHUD();
   }
@@ -307,26 +328,22 @@
     ctx.fillStyle = "#141824";
     ctx.fillRect(0, 0, W, H);
 
-    // Apply canvas visual rotation if rule active
     if (rotateSteps > 0) {
       ctx.translate(W / 2, H / 2);
       ctx.rotate((rotateSteps * Math.PI) / 2);
       ctx.translate(-W / 2, -H / 2);
     }
 
-    // Subtle grid
     ctx.strokeStyle = "rgba(255,255,255,0.05)";
     ctx.lineWidth = 1;
     for (let x = 0; x < W; x += 44) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
     for (let y = 0; y < H; y += 44) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
-    // Trails
     for (const t of trails) {
       ctx.fillStyle = `rgba(255, 210, 63, ${Math.max(0, t.a * 0.45)})`;
       ctx.fillRect(t.x - player.size / 2, t.y - player.size / 2, player.size, player.size);
     }
 
-    // Orbs
     for (const o of orbs) {
       ctx.fillStyle = "#2ec4b6";
       ctx.beginPath();
@@ -337,7 +354,6 @@
       ctx.stroke();
     }
 
-    // Hazards
     for (const h of hazards) {
       ctx.fillStyle = "#ff595e";
       ctx.beginPath();
@@ -348,14 +364,12 @@
       ctx.stroke();
     }
 
-    // Player
     ctx.fillStyle = "#ffd23f";
     ctx.strokeStyle = "#171717";
     ctx.lineWidth = 2.5;
     ctx.fillRect(player.x - player.size / 2, player.y - player.size / 2, player.size, player.size);
     ctx.strokeRect(player.x - player.size / 2, player.y - player.size / 2, player.size, player.size);
 
-    // Flashlight mask
     if (hasRule("flashlight")) {
       const grad = ctx.createRadialGradient(player.x, player.y, 45, player.x, player.y, 155);
       grad.addColorStop(0, "rgba(10,12,20,0)");
@@ -376,8 +390,50 @@
     requestAnimationFrame(loop);
   }
 
+  // Touch drag direct steering on canvas
+  let touchDragging = false;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch" && state === "playing") {
+      touchDragging = true;
+      if (hasRule("gravity") && player.jumps > 0) {
+        player.vy = -440;
+        player.jumps--;
+        sfx(500, 0.08, "sine", 0.06);
+      }
+    }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!touchDragging || state !== "playing") return;
+    const r = canvas.getBoundingClientRect();
+    const tx = ((e.clientX - r.left) / r.width) * W;
+    const ty = ((e.clientY - r.top) / r.height) * H;
+    keys["ArrowLeft"] = tx < player.x - 16;
+    keys["ArrowRight"] = tx > player.x + 16;
+    keys["ArrowUp"] = ty < player.y - 16;
+    keys["ArrowDown"] = ty > player.y + 16;
+  });
+  function stopTouch() {
+    if (!touchDragging) return;
+    touchDragging = false;
+    keys["ArrowLeft"] = keys["ArrowRight"] = keys["ArrowUp"] = keys["ArrowDown"] = false;
+  }
+  window.addEventListener("pointerup", stopTouch);
+  window.addEventListener("pointercancel", stopTouch);
+
+  window.addEventListener("blur", () => { keys = {}; touchDragging = false; });
+
   window.addEventListener("keydown", (e) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+    if (state === "choosing") {
+      if (e.key === "1" && currentChoices[0]) pickRule(currentChoices[0]);
+      else if (e.key === "2" && currentChoices[1]) pickRule(currentChoices[1]);
+      else if (e.key === "3" && currentChoices[2]) pickRule(currentChoices[2]);
+      return;
+    }
+    if (state === "over" && (e.code === "Enter" || e.code === "KeyR")) {
+      resetGame();
+      return;
+    }
     if (!keys[e.code] && hasRule("gravity") && (e.code === "Space" || e.code === "KeyW" || e.code === "ArrowUp")) {
       if (player.jumps > 0) {
         player.vy = -440;
@@ -393,6 +449,7 @@
   btnOverRestart.addEventListener("click", resetGame);
   btnMute.addEventListener("click", () => {
     muted = !muted;
+    safeWrite("rule_stacker_muted", muted ? "1" : "0");
     btnMute.textContent = muted ? "音效：关" : "音效：开";
   });
 
