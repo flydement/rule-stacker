@@ -2,7 +2,7 @@
   "use strict";
 
   const NS = global.RuleStacker;
-  const { MODES, RULE_POOL, SYNERGIES, RANKS, Audio } = NS;
+  const { RNG, THEMES, MODES, RULE_POOL, SYNERGIES, ACHIEVEMENTS, RANKS, Audio, Renderer } = NS;
 
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
@@ -18,7 +18,7 @@
   setupDPR();
   window.addEventListener("resize", setupDPR);
 
-  // DOM references
+  // DOM References
   const modePill = document.getElementById("modePill");
   const modeSubtitle = document.getElementById("modeSubtitle");
   const scoreVal = document.getElementById("scoreVal");
@@ -28,6 +28,8 @@
   const chaosVal = document.getElementById("chaosVal");
   const nextCardVal = document.getElementById("nextCardVal");
   const nextCardFill = document.getElementById("nextCardFill");
+  const overdriveVal = document.getElementById("overdriveVal");
+  const overdriveFill = document.getElementById("overdriveFill");
   const comboVal = document.getElementById("comboVal");
   const dashVal = document.getElementById("dashVal");
   const ruleCount = document.getElementById("ruleCount");
@@ -35,9 +37,12 @@
   const synergyBadges = document.getElementById("synergyBadges");
   const ruleBadges = document.getElementById("ruleBadges");
   const toastBanner = document.getElementById("toastBanner");
+  const bossBanner = document.getElementById("bossBanner");
+  const achToast = document.getElementById("achToast");
 
   const startOverlay = document.getElementById("startOverlay");
   const modeSelector = document.getElementById("modeSelector");
+  const themeSelector = document.getElementById("themeSelector");
   const btnStartGame = document.getElementById("btnStartGame");
 
   const pauseOverlay = document.getElementById("pauseOverlay");
@@ -48,6 +53,7 @@
   const cardOverlay = document.getElementById("cardOverlay");
   const cardChoices = document.getElementById("cardChoices");
   const btnReroll = document.getElementById("btnReroll");
+  const btnPurgeRule = document.getElementById("btnPurgeRule");
   const rerollCountEl = document.getElementById("rerollCount");
 
   const overOverlay = document.getElementById("overOverlay");
@@ -63,16 +69,21 @@
   const btnRestart = document.getElementById("btnRestart");
   const btnPause = document.getElementById("btnPause");
   const btnCodex = document.getElementById("btnCodex");
+  const btnOverdrive = document.getElementById("btnOverdrive");
   const btnMute = document.getElementById("btnMute");
+  const btnMusic = document.getElementById("btnMusic");
 
   const btnTouchDash = document.getElementById("btnTouchDash");
+  const btnTouchOverdrive = document.getElementById("btnTouchOverdrive");
   const btnTouchJump = document.getElementById("btnTouchJump");
 
   const codexOverlay = document.getElementById("codexOverlay");
   const codexSubtitle = document.getElementById("codexSubtitle");
   const codexStats = document.getElementById("codexStats");
-  const codexSynergies = document.getElementById("codexSynergies");
-  const codexGrid = document.getElementById("codexGrid");
+  const codexTabs = document.getElementById("codexTabs");
+  const codexTabRules = document.getElementById("codexTabRules");
+  const codexTabSynergies = document.getElementById("codexTabSynergies");
+  const codexTabAchievements = document.getElementById("codexTabAchievements");
   const btnCloseCodex = document.getElementById("btnCloseCodex");
 
   // Storage helpers
@@ -96,30 +107,40 @@
     try {
       data = JSON.parse(safeRead("rule_stacker_data_v2", "null"));
     } catch (e) {}
-    const profile = {
-      bestByMode: { chill: 0, standard: legacyBest, chaos: 0 },
+    const today = RNG.getTodayKey();
+    const p = {
+      bestByMode: { chill: 0, standard: legacyBest, chaos: 0, daily: 0 },
+      dailyDate: today,
       totalGames: 0,
       maxRules: 0,
       maxCombo: 1,
+      totalGrazes: 0,
       discoveredRules: [],
-      discoveredSynergies: []
+      discoveredSynergies: [],
+      achievements: []
     };
     if (data && typeof data === "object") {
       if (data.bestByMode) {
-        profile.bestByMode.chill = Number(data.bestByMode.chill) || 0;
-        profile.bestByMode.standard = Math.max(legacyBest, Number(data.bestByMode.standard) || 0);
-        profile.bestByMode.chaos = Number(data.bestByMode.chaos) || 0;
+        p.bestByMode.chill = Number(data.bestByMode.chill) || 0;
+        p.bestByMode.standard = Math.max(legacyBest, Number(data.bestByMode.standard) || 0);
+        p.bestByMode.chaos = Number(data.bestByMode.chaos) || 0;
+        if (data.dailyDate === today) {
+          p.bestByMode.daily = Number(data.bestByMode.daily) || 0;
+        }
       }
-      profile.totalGames = Number(data.totalGames) || 0;
-      profile.maxRules = Number(data.maxRules) || 0;
-      profile.maxCombo = Number(data.maxCombo) || 1;
-      if (Array.isArray(data.discoveredRules)) profile.discoveredRules = data.discoveredRules;
-      if (Array.isArray(data.discoveredSynergies)) profile.discoveredSynergies = data.discoveredSynergies;
+      p.totalGames = Number(data.totalGames) || 0;
+      p.maxRules = Number(data.maxRules) || 0;
+      p.maxCombo = Number(data.maxCombo) || 1;
+      p.totalGrazes = Number(data.totalGrazes) || 0;
+      if (Array.isArray(data.discoveredRules)) p.discoveredRules = data.discoveredRules;
+      if (Array.isArray(data.discoveredSynergies)) p.discoveredSynergies = data.discoveredSynergies;
+      if (Array.isArray(data.achievements)) p.achievements = data.achievements;
     }
-    return profile;
+    return p;
   }
 
   function saveProfile() {
+    profile.dailyDate = RNG.getTodayKey();
     safeWrite("rule_stacker_data_v2", JSON.stringify(profile));
     safeWrite("rule_stacker_best", profile.bestByMode.standard);
   }
@@ -128,9 +149,15 @@
   let currentModeId = safeRead("rule_stacker_mode", "standard");
   if (!MODES[currentModeId]) currentModeId = "standard";
 
+  let currentThemeId = safeRead("rule_stacker_theme", "arcade");
+  if (!THEMES[currentThemeId]) currentThemeId = "arcade";
+
   const initialMuted = safeRead("rule_stacker_muted", "0") === "1";
+  const initialMusic = safeRead("rule_stacker_music", "1") !== "0";
   Audio.setMuted(initialMuted);
+  Audio.setMusicEnabled(initialMusic);
   btnMute.textContent = initialMuted ? "音效：关" : "音效：开";
+  btnMusic.textContent = initialMusic ? "音乐：开" : "音乐：关";
 
   // Game State
   let state = "menu"; // menu | playing | paused | choosing | over
@@ -151,11 +178,23 @@
   let splitTimer = 4.2;
   let spawnTimer = 1.0;
   let quakeTimer = 4.0;
+  let laserRuleTimer = 5.6;
+  let blindCycleTimer = 3.8;
+  let blindAlpha = 0;
   let orbsCollected = 0;
+  let runGrazes = 0;
   let combo = 0;
   let maxCombo = 1;
   let comboTimer = 0;
+  let overdrive = 0;
+  let nextBossTime = 30;
+  let bossWave = null;
+  let bossWavesSurvived = 0;
+  let hitStop = 0;
+
   let toastTimer = 0;
+  let achQueue = [];
+  let achTimer = 0;
   let shakeTime = 0;
   let shakeMag = 0;
   let ambientTime = 0;
@@ -179,6 +218,7 @@
   let orbs = [];
   let hazards = [];
   let warnings = [];
+  let lasers = [];
   let trails = [];
   let particles = [];
   let floatTexts = [];
@@ -188,12 +228,23 @@
     return MODES[currentModeId] || MODES.standard;
   }
 
+  function getTheme() {
+    return THEMES[currentThemeId] || THEMES.arcade;
+  }
+
   function hasRule(id) {
     return activeRules.some((r) => r.id === id);
   }
 
   function countRule(id) {
     return activeRules.filter((r) => r.id === id).length;
+  }
+
+  function recalcPlayerSize() {
+    let sz = 22;
+    if (hasRule("giant")) sz = Math.round(sz * 1.45);
+    if (hasRule("mini_player")) sz = Math.round(sz * 0.68);
+    player.size = sz;
   }
 
   function getScoreMultiplier() {
@@ -221,6 +272,28 @@
     toastBanner.classList.toggle("synergy", Boolean(isSynergy));
     toastBanner.classList.remove("hidden");
     toastTimer = isSynergy ? 2.8 : 1.9;
+  }
+
+  function unlockAchievement(id) {
+    if (profile.achievements.includes(id)) return;
+    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    if (!def) return;
+    profile.achievements.push(id);
+    saveProfile();
+    achQueue.push(def);
+    if (achTimer <= 0) showNextAchievement();
+  }
+
+  function showNextAchievement() {
+    if (achQueue.length === 0) {
+      achToast.classList.add("hidden");
+      return;
+    }
+    const def = achQueue.shift();
+    achToast.textContent = `${def.icon} 成就解锁：${def.name}`;
+    achToast.classList.remove("hidden");
+    achTimer = 2.6;
+    Audio.achievement();
   }
 
   function spawnParticles(x, y, color, count, speedMin, speedMax, size) {
@@ -251,7 +324,15 @@
     });
   }
 
-  function spawnOrb(forceNormal) {
+  function addOverdrive(amount) {
+    const prev = overdrive;
+    overdrive = Math.min(100, overdrive + amount);
+    if (prev < 100 && overdrive >= 100) {
+      showToast("⚡ 超载能量已满！按 E 清屏或抽卡时净化规则", false);
+    }
+  }
+
+  function spawnOrb(forceNormal, forceGolden) {
     const pad = arenaMargin + 38;
     const minX = pad;
     const maxX = W - pad;
@@ -260,12 +341,14 @@
     let x = W / 2;
     let y = H / 2;
     for (let tries = 0; tries < 10; tries++) {
-      x = minX + Math.random() * Math.max(40, maxX - minX);
-      y = minY + Math.random() * Math.max(40, maxY - minY);
+      x = minX + RNG.next() * Math.max(40, maxX - minX);
+      y = minY + RNG.next() * Math.max(40, maxY - minY);
       if (Math.hypot(x - player.x, y - player.y) > 75) break;
     }
     const hasGolden = orbs.some((o) => o.golden);
-    const isGolden = !forceNormal && !hasGolden && orbsCollected > 0 && (orbsCollected % 6 === 5 || Math.random() < 0.12);
+    const isGolden =
+      Boolean(forceGolden) ||
+      (!forceNormal && !hasGolden && orbsCollected > 0 && (orbsCollected % 6 === 5 || RNG.next() < 0.12));
     orbs.push({
       x,
       y,
@@ -273,43 +356,43 @@
       golden: isGolden,
       life: 6.0,
       maxLife: 6.0,
-      pulse: Math.random() * Math.PI * 2
+      pulse: RNG.next() * Math.PI * 2
     });
   }
 
   function queueHazard() {
     const mode = getMode();
     const m = arenaMargin;
-    const edge = Math.floor(Math.random() * 4);
+    const edge = Math.floor(RNG.next() * 4);
     let x, y, warnX, warnY;
     for (let tries = 0; tries < 6; tries++) {
       if (edge === 0) {
-        x = m + 20 + Math.random() * (W - 2 * m - 40);
+        x = m + 20 + RNG.next() * (W - 2 * m - 40);
         y = m - 14;
         warnX = x;
         warnY = m + 12;
       } else if (edge === 1) {
         x = W - m + 14;
-        y = m + 20 + Math.random() * (H - 2 * m - 40);
+        y = m + 20 + RNG.next() * (H - 2 * m - 40);
         warnX = W - m - 12;
         warnY = y;
       } else if (edge === 2) {
-        x = m + 20 + Math.random() * (W - 2 * m - 40);
+        x = m + 20 + RNG.next() * (W - 2 * m - 40);
         y = H - m + 14;
         warnX = x;
         warnY = H - m - 12;
       } else {
         x = m - 14;
-        y = m + 20 + Math.random() * (H - 2 * m - 40);
+        y = m + 20 + RNG.next() * (H - 2 * m - 40);
         warnX = m + 12;
         warnY = y;
       }
       if (Math.hypot(warnX - player.x, warnY - player.y) > 105) break;
     }
 
-    const ang = Math.atan2(player.y - y, player.x - x) + (Math.random() - 0.5) * 0.42;
-    const spd = (115 + Math.random() * 80 + Math.min(100, elapsed * 1.45)) * mode.hazardScale;
-    const r = 10 + Math.random() * 4.5;
+    const ang = Math.atan2(player.y - y, player.x - x) + (RNG.next() - 0.5) * 0.42;
+    const spd = (115 + RNG.next() * 80 + Math.min(100, elapsed * 1.45)) * mode.hazardScale;
+    const r = 10 + RNG.next() * 4.5;
 
     warnings.push({
       x,
@@ -331,8 +414,53 @@
       vy,
       r,
       small: Boolean(small),
-      bounces: hasRule("ricochet") ? 1 : 0
+      bounces: hasRule("ricochet") ? 1 : 0,
+      grazed: false,
+      phase: Math.random() * Math.PI * 2
     });
+  }
+
+  function spawnLaser(axis, pos) {
+    const ax = axis || (RNG.next() < 0.5 ? "h" : "v");
+    const margin = arenaMargin + 36;
+    const p =
+      typeof pos === "number"
+        ? pos
+        : ax === "h"
+        ? margin + RNG.next() * (H - 2 * margin)
+        : margin + RNG.next() * (W - 2 * margin);
+    lasers.push({
+      axis: ax,
+      pos: p,
+      phase: "warn",
+      timer: 1.15,
+      halfWidth: 11
+    });
+    Audio.laserWarn();
+  }
+
+  function triggerOverdrive() {
+    if (state !== "playing" || overdrive < 100) return;
+    overdrive = 0;
+    player.shieldTimer = Math.max(player.shieldTimer, 1.5);
+    hitStop = 0.06;
+    addShake(11, 0.3);
+    Audio.overdrive();
+    shockwaves.push({ x: player.x, y: player.y, r: 16, speed: 780, alpha: 1, color: "#ffd23f", lineWidth: 6 });
+
+    const cleared = hazards.length + lasers.length;
+    for (const h of hazards) {
+      spawnParticles(h.x, h.y, "#ffd23f", 6, 40, 160, 3.5);
+    }
+    hazards = [];
+    lasers = [];
+    warnings = [];
+
+    const bonus = Math.round((150 + cleared * 18) * getScoreMultiplier());
+    score += bonus;
+    addFloatText(player.x, player.y - 16, `超载清屏 +${bonus}!`, "#ffd23f");
+    unlockAchievement("overdrive_use");
+    updateHUD();
   }
 
   function triggerDash() {
@@ -353,10 +481,10 @@
     const len = Math.hypot(dx, dy) || 1;
     player.dashDirX = dx / len;
     player.dashDirY = dy / len;
-    player.dashTimer = 0.14;
-    player.dashCooldown = 2.1;
+    player.dashTimer = 0.15;
+    player.dashCooldown = 2.0;
     Audio.dash();
-    spawnParticles(player.x, player.y, "#ffd23f", 10, 60, 170, 4);
+    spawnParticles(player.x, player.y, getTheme().player, 10, 60, 170, 4);
   }
 
   function triggerJump() {
@@ -366,13 +494,92 @@
       player.vy = isDouble ? -425 : -455;
       player.jumps--;
       Audio.jump(isDouble);
-      spawnParticles(player.x, player.y + player.size / 2, isDouble ? "#2ec4b6" : "#ffffff", 8, 45, 130, 3.5);
+      spawnParticles(player.x, player.y + player.size / 2, isDouble ? getTheme().orb : "#ffffff", 8, 45, 130, 3.5);
+    }
+  }
+
+  function startBossWave() {
+    const types = [
+      { type: "spiral", label: "弹幕螺旋阵" },
+      { type: "meteor", label: "红球流星雨" },
+      { type: "cross_laser", label: "十字激光扫射" }
+    ];
+    const picked = RNG.pick(types);
+    bossWave = {
+      type: picked.type,
+      label: picked.label,
+      phase: "warn",
+      timer: 2.0,
+      tick: 0,
+      angle: 0,
+      dir: RNG.int(0, 1)
+    };
+    bossBanner.textContent = `⚠️ 混沌波次来袭：${picked.label}！`;
+    bossBanner.classList.remove("hidden");
+    Audio.bossWarn();
+    addShake(6, 0.25);
+  }
+
+  function updateBossWave(dt) {
+    if (!bossWave) {
+      if (elapsed >= nextBossTime) {
+        nextBossTime += 30;
+        startBossWave();
+      }
+      return;
+    }
+
+    bossWave.timer -= dt;
+    if (bossWave.phase === "warn") {
+      if (bossWave.timer <= 0) {
+        bossWave.phase = "active";
+        bossWave.timer = 4.8;
+        bossWave.tick = 0;
+        bossBanner.textContent = `🔥 坚持住：${bossWave.label} (${bossWave.timer.toFixed(1)}s)`;
+      }
+      return;
+    }
+
+    bossBanner.textContent = `🔥 坚持住：${bossWave.label} (${Math.max(0, bossWave.timer).toFixed(1)}s)`;
+    bossWave.tick -= dt;
+
+    if (bossWave.type === "spiral" && bossWave.tick <= 0) {
+      bossWave.tick = 0.34;
+      bossWave.angle += 0.42;
+      for (let k = 0; k < 4; k++) {
+        const a = bossWave.angle + (k * Math.PI) / 2;
+        spawnHazardDirect(W / 2, H / 2, Math.cos(a) * 165, Math.sin(a) * 165, 9, true);
+      }
+    } else if (bossWave.type === "meteor" && bossWave.tick <= 0) {
+      bossWave.tick = 0.24;
+      if (bossWave.dir === 0) {
+        const y = arenaMargin + 22 + RNG.next() * (H - 2 * arenaMargin - 44);
+        spawnHazardDirect(-14, y, 250, (RNG.next() - 0.5) * 35, 9.5, true);
+      } else {
+        const x = arenaMargin + 22 + RNG.next() * (W - 2 * arenaMargin - 44);
+        spawnHazardDirect(x, -14, (RNG.next() - 0.5) * 35, 235, 9.5, true);
+      }
+    } else if (bossWave.type === "cross_laser" && bossWave.tick <= 0) {
+      bossWave.tick = 1.65;
+      spawnLaser("h");
+      spawnLaser("v");
+    }
+
+    if (bossWave.timer <= 0) {
+      bossWave = null;
+      bossWavesSurvived += 1;
+      bossBanner.classList.add("hidden");
+      const waveBonus = Math.round(250 * getScoreMultiplier());
+      score += waveBonus;
+      spawnOrb(false, true);
+      showToast(`🛡️ 混沌波次生还！+${waveBonus} 并掉落金星`, false);
+      unlockAchievement("boss_survive");
     }
   }
 
   function updateModeUI() {
     const mode = getMode();
-    modePill.textContent = mode.name;
+    modePill.textContent = mode.seeded ? `每日 ${RNG.getTodayKey().slice(5)}` : mode.name;
     modeSubtitle.textContent = mode.desc;
     bestVal.textContent = Math.floor(profile.bestByMode[currentModeId] || 0);
   }
@@ -384,7 +591,14 @@
       btn.type = "button";
       btn.className = "mode-card" + (m.id === currentModeId ? " active" : "");
       const best = Math.floor(profile.bestByMode[m.id] || 0);
-      btn.innerHTML = `<h4>${m.name}</h4><p>${m.desc}</p><p style="margin-top:4px;font-weight:800;color:#0d7a6e;">最高 ${best}</p>`;
+      const title = m.seeded ? `${m.name} (${RNG.getTodayKey().slice(5)})` : m.name;
+      btn.innerHTML = `
+        <div class="mode-card-head">
+          <h4>${title}</h4>
+          <span class="best-tag">最高 ${best}</span>
+        </div>
+        <p>${m.desc}</p>
+      `;
       btn.addEventListener("click", () => {
         Audio.click();
         currentModeId = m.id;
@@ -396,8 +610,31 @@
     });
   }
 
+  function renderThemeSelector() {
+    themeSelector.innerHTML = "";
+    Object.values(THEMES).forEach((t) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "theme-chip" + (t.id === currentThemeId ? " active" : "");
+      btn.textContent = t.name;
+      btn.addEventListener("click", () => {
+        Audio.click();
+        currentThemeId = t.id;
+        safeWrite("rule_stacker_theme", currentThemeId);
+        renderThemeSelector();
+      });
+      themeSelector.appendChild(btn);
+    });
+  }
+
   function startNewGame() {
     const mode = getMode();
+    if (mode.seeded) {
+      RNG.setSeed("rule-stacker-" + RNG.getTodayKey());
+    } else {
+      RNG.setSeed("");
+    }
+
     state = "playing";
     activeRules = [];
     activeSynergies = [];
@@ -415,10 +652,19 @@
     splitTimer = 4.2;
     spawnTimer = 0.8;
     quakeTimer = 4.0;
+    laserRuleTimer = 5.4;
+    blindCycleTimer = 3.8;
+    blindAlpha = 0;
     orbsCollected = 0;
+    runGrazes = 0;
     combo = 0;
     maxCombo = 1;
     comboTimer = 0;
+    overdrive = 0;
+    nextBossTime = 30;
+    bossWave = null;
+    bossWavesSurvived = 0;
+    hitStop = 0;
     shakeTime = 0;
     shakeMag = 0;
 
@@ -441,6 +687,7 @@
     orbs = [];
     hazards = [];
     warnings = [];
+    lasers = [];
     trails = [];
     particles = [];
     floatTexts = [];
@@ -453,8 +700,14 @@
     pauseOverlay.classList.add("hidden");
     cardOverlay.classList.add("hidden");
     overOverlay.classList.add("hidden");
+    bossBanner.classList.add("hidden");
     btnTouchJump.classList.add("hidden");
     btnPause.textContent = "暂停";
+
+    Audio.setBgmChaos(0);
+    Audio.setBgmDucked(false);
+    Audio.startBgm();
+
     updateModeUI();
     renderBadges();
     updateHUD();
@@ -466,22 +719,27 @@
 
   function openMenu() {
     state = "menu";
+    Audio.pauseBgmLoop();
     startOverlay.classList.remove("hidden");
     pauseOverlay.classList.add("hidden");
     cardOverlay.classList.add("hidden");
     overOverlay.classList.add("hidden");
+    bossBanner.classList.add("hidden");
     renderModeSelector();
+    renderThemeSelector();
     updateModeUI();
   }
 
   function togglePause() {
     if (state === "playing") {
       state = "paused";
+      Audio.setBgmDucked(true);
       pauseOverlay.classList.remove("hidden");
       btnPause.textContent = "继续";
       Audio.click();
     } else if (state === "paused") {
       state = "playing";
+      Audio.setBgmDucked(false);
       pauseOverlay.classList.add("hidden");
       btnPause.textContent = "暂停";
       Audio.click();
@@ -522,8 +780,9 @@
     }
   }
 
-  function checkNewSynergies() {
-    let unlocked = null;
+  function syncActiveSynergies() {
+    let newlyUnlocked = null;
+    activeSynergies = activeSynergies.filter((s) => s.requires.every((reqId) => hasRule(reqId)));
     for (const syn of SYNERGIES) {
       if (activeSynergies.some((s) => s.id === syn.id)) continue;
       if (syn.requires.every((reqId) => hasRule(reqId))) {
@@ -532,10 +791,11 @@
           profile.discoveredSynergies.push(syn.id);
           saveProfile();
         }
-        unlocked = syn;
+        newlyUnlocked = syn;
       }
     }
-    return unlocked;
+    if (profile.discoveredSynergies.length >= 3) unlockAchievement("synergy_3");
+    return newlyUnlocked;
   }
 
   function pickRule(rule) {
@@ -549,15 +809,23 @@
     }
     saveProfile();
 
-    if (rule.id === "rotate") rotateSteps += 1;
-    if (rule.id === "giant") player.size = 32;
-    if (rule.id === "gravity") btnTouchJump.classList.remove("hidden");
+    if (profile.discoveredRules.length >= 15) unlockAchievement("codex_15");
+    if (activeRules.length >= 8) unlockAchievement("rules_8");
 
-    // Grace invulnerability shield after choosing a rule
+    if (rule.id === "rotate") rotateSteps += 1;
+    if (rule.id === "gravity") btnTouchJump.classList.remove("hidden");
+    if (rule.id === "double_orb") {
+      while (orbs.length < 5) spawnOrb(true);
+    }
+    recalcPlayerSize();
+
     player.shieldTimer = 1.25;
     addShake(6, 0.2);
 
-    const newSyn = checkNewSynergies();
+    const newSyn = syncActiveSynergies();
+    Audio.setBgmChaos(getChaosIndex());
+    Audio.setBgmDucked(false);
+
     if (newSyn) {
       Audio.synergy();
       showToast(`✦ 触发隐藏羁绊：${newSyn.name} (+${Math.round(newSyn.bonus * 100)}%)`, true);
@@ -571,6 +839,23 @@
     currentChoices = [];
     state = "playing";
     renderBadges();
+    updateHUD();
+  }
+
+  function purgeLatestRule() {
+    if (state !== "choosing" || overdrive < 100 || activeRules.length === 0) return;
+    overdrive = 0;
+    const removed = activeRules.pop();
+    if (removed.id === "rotate") rotateSteps = Math.max(0, rotateSteps - 1);
+    if (!hasRule("gravity")) btnTouchJump.classList.add("hidden");
+    recalcPlayerSize();
+    syncActiveSynergies();
+    Audio.setBgmChaos(getChaosIndex());
+    Audio.purge();
+    unlockAchievement("rule_purge");
+    showToast(`✨ 已耗尽超载能量，净化「${removed.name}」！`, true);
+    renderBadges();
+    btnPurgeRule.classList.add("hidden");
     updateHUD();
   }
 
@@ -588,17 +873,10 @@
       return !hasRule(r.id);
     });
     if (pool.length < 3) {
-      // Fallback: allow rotate again if almost all rules collected
-      const extra = RULE_POOL.filter((r) => !pool.includes(r));
-      extra.sort(() => Math.random() - 0.5);
+      const extra = RNG.shuffle(RULE_POOL.filter((r) => !pool.includes(r)));
       pool = pool.concat(extra.slice(0, 3 - pool.length));
     }
-    // Fisher-Yates shuffle
-    for (let i = pool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pool[i], pool[j]] = [pool[j], pool[i]];
-    }
-    currentChoices = pool.slice(0, 3);
+    currentChoices = RNG.shuffle(pool).slice(0, 3);
 
     cardChoices.innerHTML = "";
     currentChoices.forEach((rule, idx) => {
@@ -621,6 +899,14 @@
 
     rerollCountEl.textContent = rerollsLeft;
     btnReroll.disabled = rerollsLeft <= 0;
+
+    if (overdrive >= 100 && activeRules.length > 0) {
+      const latest = activeRules[activeRules.length - 1];
+      btnPurgeRule.textContent = `耗尽超载·净化「${latest.name}」`;
+      btnPurgeRule.classList.remove("hidden");
+    } else {
+      btnPurgeRule.classList.add("hidden");
+    }
   }
 
   function openRuleDraft() {
@@ -629,6 +915,7 @@
     if (draftCount > 1 && draftCount % 3 === 1) {
       rerollsLeft += 1;
     }
+    Audio.setBgmDucked(true);
     Audio.draftOpen();
     buildDraftChoices();
     cardOverlay.classList.remove("hidden");
@@ -651,12 +938,16 @@
 
   function triggerGameOver() {
     state = "over";
+    hitStop = 0.08;
+    Audio.pauseBgmLoop();
     Audio.gameOver();
     addShake(12, 0.35);
-    spawnParticles(player.x, player.y, "#ffd23f", 26, 80, 260, 5.5);
-    spawnParticles(player.x, player.y, "#ff595e", 16, 60, 210, 4.5);
+    bossBanner.classList.add("hidden");
+    spawnParticles(player.x, player.y, getTheme().player, 28, 80, 260, 5.5);
+    spawnParticles(player.x, player.y, getTheme().hazard, 18, 60, 210, 4.5);
 
     profile.totalGames += 1;
+    profile.totalGrazes += runGrazes;
     if (maxCombo > profile.maxCombo) profile.maxCombo = maxCombo;
     const finalScore = Math.floor(score);
     if (finalScore > runStartBest) {
@@ -665,15 +956,20 @@
     }
     saveProfile();
 
+    unlockAchievement("first_run");
+    if (currentModeId === "daily") unlockAchievement("daily_play");
+    if (currentModeId === "chaos" && finalScore >= 1500) unlockAchievement("chaos_1500");
+
     const rank = getRank(activeRules.length);
     overRank.textContent = `${rank.emoji} ${rank.title}`;
-    newRecordTag.classList.toggle("hidden", !brokeRecord || score < 10);
-    overSummary.textContent = `在【${getMode().name}】中顶住了 ${activeRules.length} 条离谱规则，获得 ${Math.floor(score)} 分！`;
+    newRecordTag.classList.toggle("hidden", !brokeRecord || finalScore < 10);
+    const modeLabel = getMode().seeded ? `每日挑战 ${RNG.getTodayKey()}` : getMode().name;
+    overSummary.textContent = `在【${modeLabel}】中顶住了 ${activeRules.length} 条离谱规则与 ${bossWavesSurvived} 次混沌波次！`;
 
     overStats.innerHTML = `
-      <div class="over-stat"><span>最终得分</span><strong>${Math.floor(score)}</strong></div>
+      <div class="over-stat"><span>最终得分</span><strong>${finalScore}</strong></div>
       <div class="over-stat"><span>生存时间</span><strong>${elapsed.toFixed(1)}s</strong></div>
-      <div class="over-stat"><span>叠加规则</span><strong>${activeRules.length}</strong></div>
+      <div class="over-stat"><span>叠加 / 擦弹</span><strong>${activeRules.length} / ${runGrazes}</strong></div>
       <div class="over-stat"><span>最高连击</span><strong>×${maxCombo}</strong></div>
     `;
 
@@ -709,6 +1005,13 @@
     nextCardFill.style.width = pct.toFixed(1) + "%";
     nextCardFill.classList.toggle("urgent", cardTimer <= 2.5 && state === "playing");
 
+    const od = Math.floor(overdrive);
+    overdriveVal.textContent = od >= 100 ? "就绪!" : od + "%";
+    overdriveFill.style.width = od + "%";
+    overdriveFill.classList.toggle("ready", od >= 100);
+    btnOverdrive.disabled = od < 100 || state !== "playing";
+    btnTouchOverdrive.disabled = od < 100 || state !== "playing";
+
     const displayCombo = Math.max(1, combo);
     comboVal.textContent = `×${displayCombo}`;
     comboVal.classList.toggle("hot", displayCombo >= 3);
@@ -728,6 +1031,10 @@
     if (toastTimer > 0) {
       toastTimer -= dt;
       if (toastTimer <= 0) toastBanner.classList.add("hidden");
+    }
+    if (achTimer > 0) {
+      achTimer -= dt;
+      if (achTimer <= 0) showNextAchievement();
     }
     if (shakeTime > 0) {
       shakeTime = Math.max(0, shakeTime - dt);
@@ -770,14 +1077,23 @@
 
     updateParticlesAndFx(dt);
 
+    if (hitStop > 0) {
+      hitStop = Math.max(0, hitStop - dt);
+      return;
+    }
+
     if (state !== "playing") return;
 
     elapsed += dt;
+    if (elapsed >= 90) unlockAchievement("survive_90");
+
     cardTimer -= dt;
     if (cardTimer <= 0) {
       openRuleDraft();
       return;
     }
+
+    updateBossWave(dt);
 
     if (player.shieldTimer > 0) player.shieldTimer = Math.max(0, player.shieldTimer - dt);
     if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
@@ -791,11 +1107,32 @@
       quakeTimer -= dt;
       if (quakeTimer <= 0) {
         addShake(5.5, 0.35);
-        quakeTimer = 3.5 + Math.random() * 2.0;
+        quakeTimer = 3.5 + RNG.next() * 2.0;
+      }
+    }
+
+    if (hasRule("pulse_blind")) {
+      blindCycleTimer -= dt;
+      if (blindCycleTimer <= 0) {
+        blindCycleTimer = 3.8;
+      }
+      const inDark = blindCycleTimer < 0.65;
+      const targetBlind = inDark ? 0.88 : 0;
+      blindAlpha += (targetBlind - blindAlpha) * Math.min(1, dt * 14);
+    } else {
+      blindAlpha = 0;
+    }
+
+    if (hasRule("laser_sweep")) {
+      laserRuleTimer -= dt;
+      if (laserRuleTimer <= 0) {
+        spawnLaser();
+        laserRuleTimer = 5.6;
       }
     }
 
     const turboMul = hasRule("turbo") ? 1.35 : 1.0;
+    const miniMul = hasRule("mini_player") ? 0.85 : 1.0;
     const inv = hasRule("invert") ? -1 : 1;
     let ix = 0;
     let iy = 0;
@@ -812,13 +1149,13 @@
       player.faceY = iy / len;
     }
 
-    const baseSpd = 270 * turboMul;
+    const baseSpd = 270 * turboMul * miniMul;
     if (player.dashTimer > 0) {
       player.dashTimer -= dt;
       const dashSpd = baseSpd * 2.9;
       player.vx = player.dashDirX * dashSpd;
       player.vy = player.dashDirY * dashSpd;
-      trails.push({ x: player.x, y: player.y, a: 0.75, color: "#2ec4b6", size: player.size });
+      trails.push({ x: player.x, y: player.y, a: 0.75, color: getTheme().orb, size: player.size });
     } else if (hasRule("gravity")) {
       const accel = hasRule("ice") ? 4.2 : 16;
       player.vx += (ix * baseSpd - player.vx) * Math.min(1, accel * dt);
@@ -831,6 +1168,18 @@
       const accel = hasRule("ice") ? 3.0 : 18;
       player.vx += (ix * baseSpd - player.vx) * Math.min(1, accel * dt);
       player.vy += (iy * baseSpd - player.vy) * Math.min(1, accel * dt);
+    }
+
+    // Blackhole gravity pull on player
+    if (hasRule("blackhole") && player.dashTimer <= 0) {
+      const dx = W / 2 - player.x;
+      const dy = H / 2 - player.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 14) {
+        const pull = Math.min(340, 26000 / (dist + 45));
+        player.vx += (dx / dist) * pull * dt;
+        player.vy += (dy / dist) * pull * dt;
+      }
     }
 
     player.x += player.vx * dt;
@@ -850,6 +1199,20 @@
         player.y = arenaMargin - half;
         if (hasRule("gravity")) player.jumps = 2;
       }
+    } else if (hasRule("bouncy_player")) {
+      let hitWall = false;
+      if (player.x < minX) { player.x = minX; player.vx = Math.max(290, Math.abs(player.vx) * 1.15); hitWall = true; }
+      if (player.x > maxX) { player.x = maxX; player.vx = -Math.max(290, Math.abs(player.vx) * 1.15); hitWall = true; }
+      if (player.y < minY) { player.y = minY; player.vy = Math.max(290, Math.abs(player.vy) * 1.15); hitWall = true; }
+      if (player.y > maxY) {
+        player.y = maxY;
+        player.vy = -Math.max(290, Math.abs(player.vy) * 1.1);
+        player.jumps = 2;
+        hitWall = true;
+      }
+      if (hitWall) {
+        spawnParticles(player.x, player.y, "#ffd23f", 6, 40, 120, 3);
+      }
     } else {
       if (player.x < minX) { player.x = minX; player.vx = 0; }
       if (player.x > maxX) { player.x = maxX; player.vx = 0; }
@@ -862,11 +1225,14 @@
     }
 
     if (hasRule("ghost") && Math.random() < 0.7) {
-      trails.push({ x: player.x, y: player.y, a: 0.52, color: "#ffd23f", size: player.size });
+      trails.push({ x: player.x, y: player.y, a: 0.52, color: getTheme().player, size: player.size });
       if (trails.length > 20) trails.shift();
     }
 
     // Orbs update
+    const targetOrbs = hasRule("double_orb") ? 5 : 3;
+    while (orbs.length < targetOrbs) spawnOrb();
+
     for (let i = orbs.length - 1; i >= 0; i--) {
       const o = orbs[i];
       o.pulse += dt * 4.5;
@@ -885,14 +1251,12 @@
       if (hasRule("greed") && !o.golden) {
         o.life -= dt;
         if (o.life <= 0) {
-          // Corrupt orb into a hazard!
           const ang = Math.atan2(player.y - o.y, player.x - o.x);
           spawnHazardDirect(o.x, o.y, Math.cos(ang) * 165, Math.sin(ang) * 165, 11, false);
-          spawnParticles(o.x, o.y, "#ff595e", 12, 40, 140, 4);
+          spawnParticles(o.x, o.y, getTheme().hazard, 12, 40, 140, 4);
           addFloatText(o.x, o.y - 10, "黑化!", "#ff595e");
           Audio.corrupt();
           orbs.splice(i, 1);
-          spawnOrb();
           continue;
         }
       }
@@ -901,41 +1265,47 @@
         orbsCollected += 1;
         combo = comboTimer > 0 ? combo + 1 : 1;
         if (combo > maxCombo) maxCombo = combo;
-        comboTimer = o.golden ? 4.8 : 3.6;
+        if (combo >= 10) unlockAchievement("combo_10");
+
+        const baseWindow = hasRule("overclock") ? 2.2 : 3.6;
+        comboTimer = o.golden ? baseWindow + 1.1 : baseWindow;
 
         let pts = o.golden ? 30 : 10;
         if (hasRule("giant")) pts *= 2;
         if (hasRule("greed")) pts *= 2;
-        const comboMul = 1 + Math.min(2.0, (combo - 1) * 0.25);
+        const maxComboMul = hasRule("overclock") ? 4.0 : 2.0;
+        const comboMul = 1 + Math.min(maxComboMul, (combo - 1) * 0.25);
         const finalPts = Math.round(pts * comboMul * getScoreMultiplier());
         score += finalPts;
 
         if (o.golden) {
+          addOverdrive(20);
+          hitStop = 0.045;
           Audio.goldenPickup();
           addShake(7, 0.22);
           shockwaves.push({ x: o.x, y: o.y, r: 12, speed: 480, alpha: 0.95, color: "#ffd23f" });
           spawnParticles(o.x, o.y, "#ffd23f", 20, 70, 220, 5);
-          // Clear nearby hazards!
           let cleared = 0;
           for (let j = hazards.length - 1; j >= 0; j--) {
             const h = hazards[j];
             if (Math.hypot(h.x - o.x, h.y - o.y) < 195) {
-              spawnParticles(h.x, h.y, "#ff595e", 8, 50, 150, 3.5);
+              spawnParticles(h.x, h.y, getTheme().hazard, 8, 50, 150, 3.5);
               hazards.splice(j, 1);
               cleared++;
             }
           }
+          if (cleared >= 4) unlockAchievement("gold_clear_4");
           const msg = cleared > 0 ? `+${finalPts} 震波清弹×${cleared}!` : `+${finalPts} 金星!`;
           addFloatText(o.x, o.y - 10, msg, "#ffd23f");
         } else {
+          addOverdrive(9);
           Audio.pickup(combo);
-          spawnParticles(o.x, o.y, "#2ec4b6", 10, 45, 145, 3.5);
+          spawnParticles(o.x, o.y, getTheme().orb, 10, 45, 145, 3.5);
           const tag = combo >= 2 ? `+${finalPts} (${combo}连击)` : `+${finalPts}`;
           addFloatText(o.x, o.y - 8, tag, combo >= 3 ? "#ffd23f" : "#64dfdf");
         }
 
         orbs.splice(i, 1);
-        spawnOrb();
       }
     }
 
@@ -951,23 +1321,24 @@
 
     const pulseMul = hasRule("timepulse") ? 0.52 + 0.88 * Math.abs(Math.sin(elapsed * 2.4)) : 1.0;
     spawnTimer -= dt;
-    const maxHazards = Math.min(22, 14 + Math.floor(elapsed / 18));
+    const maxHazards = Math.min(24, 14 + Math.floor(elapsed / 16));
     if (spawnTimer <= 0 && hazards.length + warnings.length < maxHazards) {
       queueHazard();
-      spawnTimer = Math.max(0.68, (1.85 - elapsed * 0.014) / getMode().hazardScale);
+      const doubleOrbSpeed = hasRule("double_orb") ? 0.8 : 1.0;
+      spawnTimer = Math.max(0.6, ((1.85 - elapsed * 0.014) / getMode().hazardScale) * doubleOrbSpeed);
     }
 
     if (hasRule("split")) {
       splitTimer -= dt;
-      if (splitTimer <= 0 && hazards.length > 0 && hazards.length < 24) {
+      if (splitTimer <= 0 && hazards.length > 0 && hazards.length < 26) {
         const candidates = hazards.filter((h) => !h.small && h.x > 40 && h.x < W - 40 && h.y > 40 && h.y < H - 40);
         if (candidates.length > 0) {
-          const src = candidates[Math.floor(Math.random() * candidates.length)];
+          const src = RNG.pick(candidates);
           for (let k = -1; k <= 1; k += 2) {
             const ang = Math.atan2(src.vy, src.vx) + k * 0.62;
             spawnHazardDirect(src.x, src.y, Math.cos(ang) * 155, Math.sin(ang) * 155, 7, true);
           }
-          spawnParticles(src.x, src.y, "#ff595e", 8, 40, 120, 3);
+          spawnParticles(src.x, src.y, getTheme().hazard, 8, 40, 120, 3);
           Audio.split();
         }
         splitTimer = 3.5;
@@ -976,6 +1347,30 @@
 
     const invulnerable = player.shieldTimer > 0 || player.dashTimer > 0;
 
+    // Lasers update
+    for (let i = lasers.length - 1; i >= 0; i--) {
+      const l = lasers[i];
+      l.timer -= dt;
+      if (l.phase === "warn") {
+        if (l.timer <= 0) {
+          l.phase = "fire";
+          l.timer = 0.26;
+          addShake(6, 0.16);
+          Audio.laserFire();
+        }
+      } else {
+        const dist = l.axis === "h" ? Math.abs(player.y - l.pos) : Math.abs(player.x - l.pos);
+        if (!invulnerable && dist < half + l.halfWidth - 2) {
+          triggerGameOver();
+          return;
+        }
+        if (l.timer <= 0) {
+          lasers.splice(i, 1);
+        }
+      }
+    }
+
+    // Hazards update + Graze detection
     for (let i = hazards.length - 1; i >= 0; i--) {
       const h = hazards[i];
 
@@ -992,10 +1387,20 @@
         h.vy = Math.sin(newAng) * spd;
       }
 
+      if (hasRule("blackhole")) {
+        const dx = W / 2 - h.x;
+        const dy = H / 2 - h.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 18) {
+          const pull = Math.min(200, 15000 / (dist + 50));
+          h.vx += (dx / dist) * pull * dt;
+          h.vy += (dy / dist) * pull * dt;
+        }
+      }
+
       h.x += h.vx * dt * turboMul * pulseMul;
       h.y += h.vy * dt * turboMul * pulseMul;
 
-      // Ricochet off active arena boundary once
       if (h.bounces > 0) {
         let bounced = false;
         if (h.x < arenaMargin + h.r && h.vx < 0) { h.vx = -h.vx; h.x = arenaMargin + h.r; bounced = true; }
@@ -1008,18 +1413,36 @@
         }
       }
 
-      if (h.x < -60 || h.x > W + 60 || h.y < -60 || h.y > H + 60) {
+      if (h.x < -65 || h.x > W + 65 || h.y < -65 || h.y > H + 65) {
         hazards.splice(i, 1);
         continue;
       }
 
-      if (!invulnerable && Math.hypot(h.x - player.x, h.y - player.y) < half + h.r - 3) {
+      const dist = Math.hypot(h.x - player.x, h.y - player.y);
+      if (!invulnerable && dist < half + h.r - 3) {
         triggerGameOver();
         return;
+      }
+
+      // Graze check
+      if (!h.grazed && dist < half + h.r + 18) {
+        h.grazed = true;
+        runGrazes += 1;
+        const grazePts = Math.round(15 * getScoreMultiplier());
+        score += grazePts;
+        addOverdrive(12);
+        Audio.graze();
+        spawnParticles((player.x + h.x) / 2, (player.y + h.y) / 2, "#ffd23f", 6, 40, 120, 2.5);
+        addFloatText(player.x, player.y - half - 8, `擦弹 +${grazePts}`, "#ffd23f");
+        if (runGrazes >= 5) unlockAchievement("graze_5");
+        if (runGrazes >= 20) unlockAchievement("graze_20");
       }
     }
 
     score += dt * (1.2 + activeRules.length * 0.45) * getScoreMultiplier();
+    if (score >= 2000) unlockAchievement("score_2000");
+    if (score >= 8000) unlockAchievement("score_8000");
+
     if (score > profile.bestByMode[currentModeId]) {
       profile.bestByMode[currentModeId] = Math.floor(score);
       if (score > runStartBest && runStartBest > 0) brokeRecord = true;
@@ -1027,326 +1450,34 @@
     updateHUD();
   }
 
-  function getFitScale(angle) {
-    const c = Math.abs(Math.cos(angle));
-    const s = Math.abs(Math.sin(angle));
-    const rw = W * c + H * s;
-    const rh = W * s + H * c;
-    return Math.min(W / rw, H / rh);
-  }
-
-  function drawRoundRect(x, y, w, h, r) {
-    if (typeof ctx.roundRect === "function") {
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, r);
-      return;
-    }
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
-  }
-
-  function drawStar(cx, cy, spikes, outerR, innerR) {
-    let rot = (Math.PI / 2) * 3;
-    const step = Math.PI / spikes;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - outerR);
-    for (let i = 0; i < spikes; i++) {
-      ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
-      rot += step;
-      ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
-      rot += step;
-    }
-    ctx.closePath();
-  }
-
-  function drawPlayer() {
-    const half = player.size / 2;
-    const isInvuln = player.shieldTimer > 0 || player.dashTimer > 0;
-
-    // Shield ring
-    if (player.shieldTimer > 0) {
-      ctx.save();
-      ctx.strokeStyle = `rgba(46, 196, 182, ${0.5 + 0.4 * Math.sin(ambientTime * 18)})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(player.x, player.y, half + 9, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Body
-    ctx.save();
-    ctx.translate(player.x, player.y);
-    if (player.dashTimer > 0) {
-      ctx.scale(1.18, 0.85);
-    }
-    ctx.fillStyle = isInvuln && Math.floor(ambientTime * 20) % 2 === 0 ? "#fff3b0" : "#ffd23f";
-    ctx.strokeStyle = "#171717";
-    ctx.lineWidth = 2.5;
-    drawRoundRect(-half, -half, player.size, player.size, 4);
-    ctx.fill();
-    ctx.stroke();
-
-    // Expressive Eyes
-    let dangerClose = false;
-    for (const h of hazards) {
-      if (Math.hypot(h.x - player.x, h.y - player.y) < 72) {
-        dangerClose = true;
-        break;
-      }
-    }
-    const lookX = player.faceX * 2.2;
-    const lookY = player.faceY * 2.2;
-    const eyeOffX = player.size * 0.2;
-    const eyeY = -player.size * 0.08;
-    const eyeR = dangerClose ? 3.2 : 2.3;
-
-    ctx.fillStyle = "#171717";
-    if (hasRule("invert") || rotateSteps % 4 !== 0) {
-      // Dizzy X / tilted eyes
-      ctx.lineWidth = 1.8;
-      ctx.strokeStyle = "#171717";
-      [-eyeOffX, eyeOffX].forEach((ex) => {
-        ctx.beginPath();
-        ctx.moveTo(ex + lookX - 2.3, eyeY + lookY - 2.3);
-        ctx.lineTo(ex + lookX + 2.3, eyeY + lookY + 2.3);
-        ctx.moveTo(ex + lookX + 2.3, eyeY + lookY - 2.3);
-        ctx.lineTo(ex + lookX - 2.3, eyeY + lookY + 2.3);
-        ctx.stroke();
-      });
-    } else {
-      ctx.beginPath();
-      ctx.arc(-eyeOffX + lookX, eyeY + lookY, eyeR, 0, Math.PI * 2);
-      ctx.arc(eyeOffX + lookX, eyeY + lookY, eyeR, 0, Math.PI * 2);
-      ctx.fill();
-      if (dangerClose) {
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(-eyeOffX + lookX - 0.8, eyeY + lookY - 0.8, 1, 0, Math.PI * 2);
-        ctx.arc(eyeOffX + lookX - 0.8, eyeY + lookY - 0.8, 1, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-    ctx.restore();
-
-    // Jump pips when gravity active
-    if (hasRule("gravity")) {
-      for (let i = 0; i < 2; i++) {
-        ctx.fillStyle = i < player.jumps ? "#2ec4b6" : "rgba(255,255,255,0.22)";
-        ctx.beginPath();
-        ctx.arc(player.x - 5 + i * 10, player.y + half + 7, 2.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  function draw() {
-    ctx.save();
-    ctx.fillStyle = "#101420";
-    ctx.fillRect(0, 0, W, H);
-
-    // Camera transforms: shake + earthquake + smooth rotate + fit scale + mirror
-    let sx = 0;
-    let sy = 0;
-    if (shakeTime > 0) {
-      sx += (Math.random() - 0.5) * shakeMag * 2;
-      sy += (Math.random() - 0.5) * shakeMag * 2;
-    }
-    if (hasRule("earthquake") && state === "playing") {
-      sx += Math.sin(ambientTime * 29) * 1.8;
-      sy += Math.cos(ambientTime * 23) * 1.8;
-    }
-
-    const fitScale = getFitScale(currentAngle);
-    ctx.translate(W / 2 + sx, H / 2 + sy);
-    ctx.scale(fitScale * (hasRule("mirror") ? -1 : 1), fitScale);
-    ctx.rotate(currentAngle);
-    ctx.translate(-W / 2, -H / 2);
-
-    // Arena floor
-    ctx.fillStyle = hasRule("ice") ? "#162235" : "#141824";
-    ctx.fillRect(0, 0, W, H);
-
-    // Grid
-    ctx.strokeStyle = hasRule("ice") ? "rgba(130, 210, 255, 0.09)" : "rgba(255,255,255,0.05)";
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= W; x += 44) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
-    }
-    for (let y = 0; y <= H; y += 44) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-    }
-
-    // Shrink arena danger border
-    if (arenaMargin > 1) {
-      ctx.fillStyle = "rgba(255, 89, 94, 0.22)";
-      ctx.fillRect(0, 0, W, arenaMargin);
-      ctx.fillRect(0, H - arenaMargin, W, arenaMargin);
-      ctx.fillRect(0, arenaMargin, arenaMargin, H - 2 * arenaMargin);
-      ctx.fillRect(W - arenaMargin, arenaMargin, arenaMargin, H - 2 * arenaMargin);
-      ctx.strokeStyle = "#ff595e";
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(arenaMargin, arenaMargin, W - 2 * arenaMargin, H - 2 * arenaMargin);
-    }
-
-    // Portal neon border
-    if (hasRule("portal")) {
-      ctx.strokeStyle = "#3a86ff";
-      ctx.lineWidth = 4;
-      ctx.setLineDash([12, 8]);
-      ctx.strokeRect(arenaMargin + 2, arenaMargin + 2, W - 2 * arenaMargin - 4, H - 2 * arenaMargin - 4);
-      ctx.setLineDash([]);
-    } else if (rotateSteps % 4 !== 0) {
-      // Clear outer frame when rotated so players always see exact walls
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(1, 1, W - 2, H - 2);
-    }
-
-    // Gravity ground stripe
-    if (hasRule("gravity")) {
-      const gy = H - arenaMargin;
-      ctx.fillStyle = "rgba(46, 196, 182, 0.25)";
-      ctx.fillRect(arenaMargin, gy - 5, W - 2 * arenaMargin, 5);
-    }
-
-    // Shockwaves
-    for (const sw of shockwaves) {
-      ctx.strokeStyle = sw.color;
-      ctx.globalAlpha = Math.max(0, sw.alpha);
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-
-    // Trails
-    for (const t of trails) {
-      ctx.globalAlpha = Math.max(0, t.a * 0.48);
-      ctx.fillStyle = t.color || "#ffd23f";
-      ctx.fillRect(t.x - t.size / 2, t.y - t.size / 2, t.size, t.size);
-    }
-    ctx.globalAlpha = 1;
-
-    // Incoming hazard warnings
-    for (const w of warnings) {
-      const blink = 0.5 + 0.5 * Math.sin(ambientTime * 28);
-      ctx.fillStyle = `rgba(255, 89, 94, ${0.4 + blink * 0.55})`;
-      ctx.beginPath();
-      ctx.arc(w.warnX, w.warnY, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 11px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("!", w.warnX, w.warnY + 0.5);
-    }
-
-    // Orbs
-    for (const o of orbs) {
-      const scale = 1 + Math.sin(o.pulse) * 0.08;
-      ctx.save();
-      ctx.translate(o.x, o.y);
-      ctx.scale(scale, scale);
-
-      if (o.golden) {
-        ctx.fillStyle = "#ffd23f";
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 2;
-        drawStar(0, 0, 5, o.r + 2, o.r * 0.5);
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        // Greed countdown ring
-        if (hasRule("greed")) {
-          const ratio = Math.max(0, o.life / o.maxLife);
-          ctx.strokeStyle = ratio < 0.35 ? "#ff595e" : "#ffd23f";
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(0, 0, o.r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
-          ctx.stroke();
-        }
-        ctx.fillStyle = "#2ec4b6";
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 2;
-        drawRoundRect(-o.r, -o.r, o.r * 2, o.r * 2, 4);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // Hazards
-    for (const h of hazards) {
-      ctx.fillStyle = h.small ? "#ff7b54" : "#ff595e";
-      ctx.beginPath();
-      ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#171717";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      if (hasRule("homing")) {
-        ctx.fillStyle = "#ffd23f";
-        ctx.beginPath();
-        ctx.arc(h.x, h.y, 2.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Player
-    if (state !== "over") {
-      drawPlayer();
-    }
-
-    // Particles
-    for (const p of particles) {
-      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-      ctx.fillStyle = p.color;
-      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-    }
-    ctx.globalAlpha = 1;
-
-    // Flashlight overlay
-    if (hasRule("flashlight") && state !== "menu") {
-      const grad = ctx.createRadialGradient(player.x, player.y, 48, player.x, player.y, 165);
-      grad.addColorStop(0, "rgba(10,12,20,0)");
-      grad.addColorStop(1, "rgba(10,12,20,0.96)");
-      ctx.fillStyle = grad;
-      ctx.fillRect(-200, -200, W + 400, H + 400);
-    }
-
-    // Floating texts (un-mirrored if mirrored so text stays readable)
-    for (const f of floatTexts) {
-      ctx.save();
-      ctx.translate(f.x, f.y);
-      if (hasRule("mirror")) ctx.scale(-1, 1);
-      ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
-      ctx.font = "900 13px -apple-system, sans-serif";
-      ctx.textAlign = "center";
-      ctx.strokeStyle = "#171717";
-      ctx.lineWidth = 3;
-      ctx.strokeText(f.text, 0, 0);
-      ctx.fillStyle = f.color;
-      ctx.fillText(f.text, 0, 0);
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
-
   let last = performance.now();
   function loop(ts) {
     const dt = Math.min(0.05, (ts - last) / 1000);
     last = ts;
     update(dt);
-    draw();
+    Renderer.draw(ctx, W, H, {
+      theme: getTheme(),
+      state,
+      ambientTime,
+      currentAngle,
+      rotateSteps,
+      arenaMargin,
+      shakeTime,
+      shakeMag,
+      hasRule,
+      player,
+      overdrive,
+      orbs,
+      hazards,
+      warnings,
+      lasers,
+      trails,
+      particles,
+      floatTexts,
+      shockwaves,
+      bossWave,
+      blindAlpha
+    });
     requestAnimationFrame(loop);
   }
 
@@ -1355,7 +1486,7 @@
     const r = canvas.getBoundingClientRect();
     let x = ((clientX - r.left) / r.width) * W - W / 2;
     let y = ((clientY - r.top) / r.height) * H - H / 2;
-    const fitScale = getFitScale(currentAngle);
+    const fitScale = Renderer.getFitScale(W, H, currentAngle);
     x /= fitScale * (hasRule("mirror") ? -1 : 1);
     y /= fitScale;
     const cos = Math.cos(-currentAngle);
@@ -1370,14 +1501,12 @@
   canvas.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch" && state === "playing") {
       touchDragging = true;
-      const pt = clientToWorld(e.clientX, e.clientY);
-      updateTouchKeys(pt);
+      updateTouchKeys(clientToWorld(e.clientX, e.clientY));
     }
   });
   canvas.addEventListener("pointermove", (e) => {
     if (!touchDragging || state !== "playing") return;
-    const pt = clientToWorld(e.clientX, e.clientY);
-    updateTouchKeys(pt);
+    updateTouchKeys(clientToWorld(e.clientX, e.clientY));
   });
   function updateTouchKeys(pt) {
     keys["ArrowLeft"] = pt.x < player.x - 14;
@@ -1394,34 +1523,45 @@
   window.addEventListener("pointercancel", stopTouch);
 
   btnTouchDash.addEventListener("click", triggerDash);
+  btnTouchOverdrive.addEventListener("click", triggerOverdrive);
   btnTouchJump.addEventListener("click", triggerJump);
 
-  // Codex Modal
+  // Codex Modal with Tabs
+  function switchCodexTab(tabName) {
+    codexTabs.querySelectorAll(".tab-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === tabName);
+    });
+    codexTabRules.classList.toggle("hidden", tabName !== "rules");
+    codexTabSynergies.classList.toggle("hidden", tabName !== "synergies");
+    codexTabAchievements.classList.toggle("hidden", tabName !== "achievements");
+  }
+
+  codexTabs.addEventListener("click", (e) => {
+    const btn = e.target.closest(".tab-btn");
+    if (!btn) return;
+    Audio.click();
+    switchCodexTab(btn.dataset.tab);
+  });
+
   function openCodex() {
     Audio.click();
     if (state === "playing") togglePause();
-    codexSubtitle.textContent = `已解锁 ${profile.discoveredRules.length} / ${RULE_POOL.length} 条离谱规则 · 已发现 ${profile.discoveredSynergies.length} / ${SYNERGIES.length} 个隐藏羁绊`;
+    codexSubtitle.textContent = `规则 ${profile.discoveredRules.length}/${RULE_POOL.length} · 羁绊 ${profile.discoveredSynergies.length}/${SYNERGIES.length} · 成就 ${profile.achievements.length}/${ACHIEVEMENTS.length}`;
 
-    const allBest = Math.max(profile.bestByMode.chill, profile.bestByMode.standard, profile.bestByMode.chaos);
+    const allBest = Math.max(
+      profile.bestByMode.chill,
+      profile.bestByMode.standard,
+      profile.bestByMode.chaos,
+      profile.bestByMode.daily
+    );
     codexStats.innerHTML = `
       <div class="over-stat"><span>累计局数</span><strong>${profile.totalGames}</strong></div>
       <div class="over-stat"><span>全模式最高</span><strong>${Math.floor(allBest)}</strong></div>
-      <div class="over-stat"><span>单局最多规则</span><strong>${profile.maxRules}</strong></div>
-      <div class="over-stat"><span>历史最高连击</span><strong>×${profile.maxCombo}</strong></div>
+      <div class="over-stat"><span>最多规则 / 连击</span><strong>${profile.maxRules} / ×${profile.maxCombo}</strong></div>
+      <div class="over-stat"><span>累计擦弹</span><strong>${profile.totalGrazes}</strong></div>
     `;
 
-    codexSynergies.innerHTML = "";
-    SYNERGIES.forEach((s) => {
-      const unlocked = profile.discoveredSynergies.includes(s.id);
-      const card = document.createElement("div");
-      card.className = "codex-syn-card" + (unlocked ? "" : " locked");
-      card.innerHTML = unlocked
-        ? `<h4>✦ ${s.name}</h4><p>${s.desc}</p>`
-        : `<h4>✦ ？？？</h4><p>同时叠加特定 2 条规则即可解锁</p>`;
-      codexSynergies.appendChild(card);
-    });
-
-    codexGrid.innerHTML = "";
+    codexTabRules.innerHTML = "";
     RULE_POOL.forEach((r) => {
       const unlocked = profile.discoveredRules.includes(r.id);
       const card = document.createElement("div");
@@ -1434,9 +1574,36 @@
         <h4>${unlocked ? r.name : "？？？"}</h4>
         <p>${unlocked ? r.desc : "在游戏中选择该词条后解锁图鉴记录。"}</p>
       `;
-      codexGrid.appendChild(card);
+      codexTabRules.appendChild(card);
     });
 
+    codexTabSynergies.innerHTML = "";
+    SYNERGIES.forEach((s) => {
+      const unlocked = profile.discoveredSynergies.includes(s.id);
+      const card = document.createElement("div");
+      card.className = "codex-syn-card" + (unlocked ? "" : " locked");
+      card.innerHTML = unlocked
+        ? `<h4>✦ ${s.name}</h4><p>${s.desc}</p>`
+        : `<h4>✦ ？？？</h4><p>同时叠加特定 2 条规则即可解锁</p>`;
+      codexTabSynergies.appendChild(card);
+    });
+
+    codexTabAchievements.innerHTML = "";
+    ACHIEVEMENTS.forEach((a) => {
+      const unlocked = profile.achievements.includes(a.id);
+      const card = document.createElement("div");
+      card.className = "codex-ach-card" + (unlocked ? "" : " locked");
+      card.innerHTML = `
+        <div class="codex-ach-icon">${unlocked ? a.icon : "🔒"}</div>
+        <div>
+          <h4>${a.name}</h4>
+          <p>${a.desc}</p>
+        </div>
+      `;
+      codexTabAchievements.appendChild(card);
+    });
+
+    switchCodexTab("rules");
     codexOverlay.classList.remove("hidden");
   }
 
@@ -1494,7 +1661,9 @@
     if (state !== "playing") return;
 
     if (!keys[e.code]) {
-      if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
+      if (e.code === "KeyE") {
+        triggerOverdrive();
+      } else if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
         triggerDash();
       } else if (hasRule("gravity") && (e.code === "Space" || e.code === "KeyW" || e.code === "ArrowUp")) {
         triggerJump();
@@ -1519,6 +1688,8 @@
   btnBackMenu.addEventListener("click", openMenu);
   btnOverMenu.addEventListener("click", openMenu);
   btnReroll.addEventListener("click", rerollDraft);
+  btnPurgeRule.addEventListener("click", purgeLatestRule);
+  btnOverdrive.addEventListener("click", triggerOverdrive);
   btnCodex.addEventListener("click", openCodex);
   btnCloseCodex.addEventListener("click", closeCodex);
   codexOverlay.addEventListener("click", (e) => {
@@ -1533,11 +1704,20 @@
     if (!next) Audio.click();
   });
 
+  btnMusic.addEventListener("click", () => {
+    const next = !Audio.isMusicEnabled();
+    Audio.setMusicEnabled(next);
+    safeWrite("rule_stacker_music", next ? "1" : "0");
+    btnMusic.textContent = next ? "音乐：开" : "音乐：关";
+    Audio.click();
+  });
+
   btnShare.addEventListener("click", () => {
     const rank = getRank(activeRules.length);
     const ruleNames = activeRules.length ? activeRules.map((r) => r.name).join(" + ") : "无";
     const synText = activeSynergies.length ? `\n隐藏羁绊：${activeSynergies.map((s) => s.name).join("、")}` : "";
-    const text = `【规则叠加器 · ${getMode().name}】${rank.emoji} ${rank.title}\n得分：${Math.floor(score)} | 生存：${elapsed.toFixed(1)}s | 最高连击：×${maxCombo}\n叠加规则(${activeRules.length})：${ruleNames}${synText}`;
+    const modeLabel = getMode().seeded ? `每日挑战 ${RNG.getTodayKey()}` : getMode().name;
+    const text = `【规则叠加器 · ${modeLabel}】${rank.emoji} ${rank.title}\n得分：${Math.floor(score)} | 生存：${elapsed.toFixed(1)}s | 擦弹：${runGrazes} | 最高连击：×${maxCombo}\n叠加规则(${activeRules.length})：${ruleNames}${synText}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => {
         btnShare.textContent = "已复制！";

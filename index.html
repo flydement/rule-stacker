@@ -45,6 +45,13 @@
           <strong id="nextCardVal">12.0s</strong>
         </div>
         <div class="bar"><div id="nextCardFill"></div></div>
+
+        <div class="row overdrive-row">
+          <span>超载能量 (E)</span>
+          <strong id="overdriveVal">0%</strong>
+        </div>
+        <div class="bar"><div id="overdriveFill"></div></div>
+
         <div class="sub-status">
           <div class="status-pill">连击 <strong id="comboVal">×1</strong></div>
           <div class="status-pill">冲刺 <strong id="dashVal">就绪</strong></div>
@@ -63,10 +70,14 @@
       <div class="side-actions">
         <button id="btnRestart" class="btn primary">重开</button>
         <button id="btnPause" class="btn">暂停</button>
+        <button id="btnCodex" class="btn">图鉴</button>
       </div>
       <div class="side-actions">
-        <button id="btnCodex" class="btn">图鉴</button>
-        <button id="btnMute" class="btn">音效：开</button>
+        <button id="btnOverdrive" class="btn overdrive-btn" disabled>超载净化 (E)</button>
+      </div>
+      <div class="side-actions">
+        <button id="btnMute" class="btn small-text">音效：开</button>
+        <button id="btnMusic" class="btn small-text">音乐：开</button>
       </div>
     </aside>
 
@@ -75,19 +86,25 @@
         <canvas id="gameCanvas" width="660" height="540"></canvas>
 
         <div id="toastBanner" class="toast-banner hidden"></div>
+        <div id="bossBanner" class="boss-banner hidden"></div>
+        <div id="achToast" class="ach-toast hidden"></div>
 
         <!-- Start Menu Overlay -->
         <div id="startOverlay" class="overlay">
-          <div class="card-modal">
-            <span class="modal-kicker">ARCADE CHAOS SURVIVAL</span>
+          <div class="card-modal wide">
+            <span class="modal-kicker">ARCADE CHAOS SURVIVAL · V3</span>
             <h2>欢迎来到规则叠加器</h2>
-            <p>躲避红球、吃掉绿块攒连击，顺便在越来越离谱的永久规则里活下去！</p>
+            <p>躲避红球、擦弹充能、吃块攒连击，在越来越离谱的 26 条永久规则与混沌波次里活下去！</p>
             <div id="modeSelector" class="mode-grid"></div>
+            <div class="theme-bar">
+              <span>画布主题：</span>
+              <div id="themeSelector" class="theme-chips"></div>
+            </div>
             <div class="modal-actions">
               <button id="btnStartGame" class="btn primary big">开始挑战</button>
             </div>
             <div class="mini-hint">
-              吃金色星块可清屏震波 · 连续吃块触发高倍连击 · 按 <kbd>Space</kbd>/<kbd>Shift</kbd> 冲刺躲弹
+              擦弹/吃块积攒超载能量 · 满能按 <kbd>E</kbd> 清屏震波或在抽卡时净化规则 · 每 30 秒降临混沌波次
             </div>
           </div>
         </div>
@@ -100,7 +117,7 @@
             <div class="modal-actions vertical">
               <button id="btnResume" class="btn primary">继续挑战 (P)</button>
               <button id="btnPauseRestart" class="btn">重新开始</button>
-              <button id="btnBackMenu" class="btn">切换模式</button>
+              <button id="btnBackMenu" class="btn">切换模式 / 主题</button>
             </div>
           </div>
         </div>
@@ -109,18 +126,21 @@
         <div id="cardOverlay" class="overlay hidden">
           <div class="card-modal wide">
             <h2>规则强制叠加！</h2>
-            <p>必须从以下 3 张离谱词条中选择 1 张永久生效（选完获得 1.2s 无敌护盾）：</p>
+            <p>必须从以下 3 张离谱词条中选择 1 张永久生效（选完获得 1.25s 无敌护盾）：</p>
             <div id="cardChoices" class="choices"></div>
             <div class="draft-footer">
-              <button id="btnReroll" class="btn small-btn">重抽词条 (剩余 <span id="rerollCount">1</span>)</button>
-              <span class="draft-tip">按 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 快速选择 · <kbd>R</kbd> 重抽</span>
+              <div class="draft-btns">
+                <button id="btnReroll" class="btn small-btn">重抽 (剩余 <span id="rerollCount">1</span>)</button>
+                <button id="btnPurgeRule" class="btn small-btn purge-btn hidden">耗尽超载·净化最新规则</button>
+              </div>
+              <span class="draft-tip">按 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 选卡 · <kbd>R</kbd> 重抽</span>
             </div>
           </div>
         </div>
 
         <!-- Game Over Overlay -->
         <div id="overOverlay" class="overlay hidden">
-          <div class="card-modal">
+          <div class="card-modal wide">
             <div class="over-header">
               <span id="overRank" class="rank-pill">🐣 热身路人</span>
               <span id="newRecordTag" class="record-pill hidden">NEW RECORD!</span>
@@ -140,39 +160,46 @@
 
       <!-- Mobile Touch Action Controls -->
       <div id="mobileControls" class="mobile-controls">
-        <span class="touch-hint">在画布上拖动控制移动</span>
+        <span class="touch-hint">拖动画布移动</span>
         <div class="touch-btns">
           <button id="btnTouchDash" class="btn primary">冲刺</button>
+          <button id="btnTouchOverdrive" class="btn overdrive-btn" disabled>净化</button>
           <button id="btnTouchJump" class="btn hidden">跳跃</button>
         </div>
       </div>
 
       <div class="foot-tip">
-        <kbd>WASD</kbd> / 方向键移动 · <kbd>Shift</kbd> 冲刺（无重力时 <kbd>Space</kbd> 也可冲刺；触发「重力降临」后 <kbd>W</kbd>/<kbd>↑</kbd>/<kbd>Space</kbd> 二段跳）· <kbd>P</kbd> 暂停 · <kbd>M</kbd> 静音
+        <kbd>WASD</kbd>/方向键移动 · <kbd>Shift</kbd> 冲刺（无重力时 <kbd>Space</kbd> 也可；重力模式二段跳）· <kbd>E</kbd> 超载净化 · <kbd>P</kbd> 暂停 · <kbd>M</kbd> 静音
       </div>
     </main>
   </div>
 
-  <!-- Rule Codex Modal -->
+  <!-- Rule Codex & Achievements Modal -->
   <div id="codexOverlay" class="modal-backdrop hidden">
     <div class="codex-modal">
       <div class="codex-head">
         <div>
-          <h2>规则图鉴 &amp; 战绩统计</h2>
-          <p id="codexSubtitle">已解锁 0 / 18 条离谱规则</p>
+          <h2>图鉴、羁绊与成就</h2>
+          <p id="codexSubtitle">已解锁 0 / 26 条规则</p>
         </div>
         <button id="btnCloseCodex" class="btn small-btn">关闭</button>
       </div>
       <div id="codexStats" class="codex-stats"></div>
-      <h3 class="codex-sec-title">隐藏羁绊组合</h3>
-      <div id="codexSynergies" class="codex-synergies"></div>
-      <h3 class="codex-sec-title">全部规则词条</h3>
-      <div id="codexGrid" class="codex-grid"></div>
+      <div class="codex-tabs" id="codexTabs">
+        <button type="button" class="tab-btn active" data-tab="rules">规则词条 (26)</button>
+        <button type="button" class="tab-btn" data-tab="synergies">隐藏羁绊 (10)</button>
+        <button type="button" class="tab-btn" data-tab="achievements">成就徽章 (16)</button>
+      </div>
+      <div id="codexTabRules" class="codex-grid"></div>
+      <div id="codexTabSynergies" class="codex-synergies hidden"></div>
+      <div id="codexTabAchievements" class="codex-ach-grid hidden"></div>
     </div>
   </div>
 
+  <script src="js/rng.js"></script>
   <script src="js/rules.js"></script>
   <script src="js/audio.js"></script>
+  <script src="js/renderer.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
